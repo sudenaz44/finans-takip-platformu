@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finans Takip Paneli</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 24px;
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: #1e293b;
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+    }
+    .label { font-size: 13px; color: #94a3b8; }
+    .val { font-size: 20px; font-weight: bold; margin-top: 6px; }
+    .panel {
+      background: #1e293b;
+      padding: 18px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      margin-bottom: 20px;
+    }
+    input, select, button {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      margin-right: 8px;
+      margin-bottom: 8px;
+    }
+    button {
+      background: #2563eb;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button.sil-btn {
+      background: #dc2626;
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px;
+      border-bottom: 1px solid #334155;
+    }
+    canvas {
+      width: 100%;
+      height: 220px;
+      background: #0f172a;
+      border-radius: 8px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <h1>Finans Takip Paneli</h1>
+    <button onclick="kurCekVeKaydet()">Kurları Çek ve Geçmişe Kaydet</button>
+  </div>
+
+  <div id="kurlarGrid" class="grid"></div>
+
+  <div class="panel">
+    <h3>Hızlı Hesaplayıcı</h3>
+    <select id="birimSec">
+      <option value="USD">USD</option>
+      <option value="EUR">EUR</option>
+      <option value="CAD">CAD</option>
+      <option value="GRAM_ALTIN">GRAM_ALTIN</option>
+      <option value="CEYREK_ALTIN">CEYREK_ALTIN</option>
+      <option value="YARIM_ALTIN">YARIM_ALTIN</option>
+      <option value="TAM_ALTIN">TAM_ALTIN</option>
+      <option value="CUMHURIYET_ALTIN">CUMHURIYET_ALTIN</option>
+    </select>
+    <input id="adetInput" type="number" step="any" value="1000" />
+    <button onclick="hesapla()">Hesapla</button>
+    <p id="hesapSonuc" style="margin-top:8px; font-weight:bold;"></p>
+  </div>
+
+  <div class="panel">
+    <h3>Portföyüm (Kendi Varlıklarını Ekle)</h3>
+    <select id="portfoyVarlik">
+      <option value="USD">USD</option>
+      <option value="EUR">EUR</option>
+      <option value="CAD">CAD</option>
+      <option value="GRAM_ALTIN">GRAM_ALTIN</option>
+      <option value="CEYREK_ALTIN">CEYREK_ALTIN</option>
+      <option value="YARIM_ALTIN">YARIM_ALTIN</option>
+      <option value="TAM_ALTIN">TAM_ALTIN</option>
+      <option value="CUMHURIYET_ALTIN">CUMHURIYET_ALTIN</option>
+    </select>
+    <input id="portfoyAdet" type="number" step="any" placeholder="Adet gir (örn: 10)" />
+    <button onclick="portfoyEkle()">Ekle</button>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Varlık</th>
+          <th>Adet</th>
+          <th>Birim Fiyat</th>
+          <th>Toplam TL</th>
+          <th>İşlem</th>
+        </tr>
+      </thead>
+      <tbody id="portfoyTablo"></tbody>
+    </table>
+    <p id="portfoyToplam" style="margin-top:12px; font-weight:bold; font-size:17px;"></p>
+  </div>
+
+  <div class="panel">
+    <h3>Geçmiş Fiyat Grafiği (Veritabanından)</h3>
+    <select id="grafikVarlik" onchange="grafikCiz()">
+      <option value="usd">USD / TL</option>
+      <option value="eur">EUR / TL</option>
+      <option value="cad">CAD / TL</option>
+      <option value="gram_altin">Gram Altın</option>
+      <option value="ceyrek_altin">Çeyrek Altın</option>
+      <option value="cumhuriyet_altin">Cumhuriyet Altını</option>
+    </select>
+    <canvas id="kurGrafik" width="800" height="220"></canvas>
+    <p id="grafikNot" style="font-size:13px; color:#94a3b8; margin-top:8px;"></p>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8000";
+    let guncelKurlar = {};
+    let gecmisVeri = [];
+
+    async function kurlariYukle() {
+      const res = await fetch(`${API}/kurlar`);
+      guncelKurlar = await res.json();
+
+      const grid = document.getElementById("kurlarGrid");
+      grid.innerHTML = "";
+      for (const [birim, fiyat] of Object.entries(guncelKurlar)) {
+        grid.innerHTML += `
+          <div class="card">
+            <div class="label">${birim}</div>
+            <div class="val">${Number(fiyat).toLocaleString("tr-TR", {minimumFractionDigits: 2})} TL</div>
+          </div>
+        `;
+      }
+      hesapla();
+    }
+
+    async function kurCekVeKaydet() {
+      await fetch(`${API}/kurlar?kaydet=true`);
+      await kurlariYukle();
+      await portfoyuYukle();
+      await gecmisiYukle();
+    }
+
+    function hesapla() {
+      const birim = document.getElementById("birimSec").value;
+      const adet = parseFloat(document.getElementById("adetInput").value) || 0;
+      if (!guncelKurlar[birim]) return;
+      const sonuc = adet * guncelKurlar[birim];
+      document.getElementById("hesapSonuc").innerText =
+        `${adet} ${birim} = ${sonuc.toLocaleString("tr-TR", {minimumFractionDigits: 2})} TL`;
+    }
+
+    async function portfoyuYukle() {
+      const res = await fetch(`${API}/portfoy`);
+      const data = await res.json();
+      const tbody = document.getElementById("portfoyTablo");
+      tbody.innerHTML = "";
+
+      if (data.kalemler.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5">Henüz portföye varlık eklemedin.</td></tr>`;
+      } else {
+        for (const k of data.kalemler) {
+          tbody.innerHTML += `
+            <tr>
+              <td>${k.varlik}</td>
+              <td>${k.adet}</td>
+              <td>${Number(k.birim_tl).toLocaleString("tr-TR", {minimumFractionDigits: 2})} TL</td>
+              <td>${Number(k.toplam_tl).toLocaleString("tr-TR", {minimumFractionDigits: 2})} TL</td>
+              <td><button class="sil-btn" onclick="portfoySil('${k.varlik}')">Sil</button></td>
+            </tr>
+          `;
+        }
+      }
+
+      document.getElementById("portfoyToplam").innerText =
+        `Genel Portföy Değeri: ${Number(data.genel_toplam_tl).toLocaleString("tr-TR", {minimumFractionDigits: 2})} TL`;
+    }
+
+    async function portfoyEkle() {
+      const varlik = document.getElementById("portfoyVarlik").value;
+      const adet = parseFloat(document.getElementById("portfoyAdet").value);
+      if (!adet || adet <= 0) return;
+
+      await fetch(`${API}/portfoy/ekle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ varlik, adet })
+      });
+      document.getElementById("portfoyAdet").value = "";
+      await portfoyuYukle();
+    }
+
+    async function portfoySil(varlik) {
+      await fetch(`${API}/portfoy/sil/${varlik}`, { method: "DELETE" });
+      await portfoyuYukle();
+    }
+
+    async function gecmisiYukle() {
+      const res = await fetch(`${API}/gecmis`);
+      const data = await res.json();
+      gecmisVeri = [...data.kayitlar].reverse();
+      grafikCiz();
+    }
+
+    function grafikCiz() {
+      const alan = document.getElementById("grafikVarlik").value;
+      const canvas = document.getElementById("kurGrafik");
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!gecmisVeri || gecmisVeri.length === 0) {
+        document.getElementById("grafikNot").innerText = "Henüz kayıt yok. Sağ üstten 'Kurları Çek ve Geçmişe Kaydet'e bas.";
+        return;
+      }
+
+      const degerler = gecmisVeri.map(k => Number(k[alan]));
+      const minVal = Math.min(...degerler);
+      const maxVal = Math.max(...degerler);
+      const pad = 35;
+      const w = canvas.width - pad * 2;
+      const h = canvas.height - pad * 2;
+
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad, pad);
+      ctx.lineTo(pad, canvas.height - pad);
+      ctx.lineTo(canvas.width - pad, canvas.height - pad);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#38bdf8";
+      ctx.fillStyle = "#f8fafc";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+
+      degerler.forEach((val, idx) => {
+        const x = degerler.length === 1
+          ? pad + w / 2
+          : pad + (idx / (degerler.length - 1)) * w;
+        const oran = maxVal === minVal ? 0.5 : (val - minVal) / (maxVal - minVal);
+        const y = canvas.height - pad - oran * h;
+
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      degerler.forEach((val, idx) => {
+        const x = degerler.length === 1
+          ? pad + w / 2
+          : pad + (idx / (degerler.length - 1)) * w;
+        const oran = maxVal === minVal ? 0.5 : (val - minVal) / (maxVal - minVal);
+        const y = canvas.height - pad - oran * h;
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      document.getElementById("grafikNot").innerText =
+        `Kayıt sayısı: ${degerler.length} | En düşük: ${minVal.toFixed(2)} TL | En yüksek: ${maxVal.toFixed(2)} TL`;
+    }
+
+    async function baslat() {
+      await kurlariYukle();
+      await portfoyuYukle();
+      await gecmisiYukle();
+    }
+
+    baslat();
+
+    // Her 60 saniyede bir kurları çekip geçmişe kaydet ve ekranı yenile
+    setInterval(async () => {
+      await fetch(`${API}/kurlar?kaydet=true`);
+      await kurlariYukle();
+      await portfoyuYukle();
+      await gecmisiYukle();
+    }, 60000);
+  </script>
+</body>
+</html>
